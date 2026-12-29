@@ -2,6 +2,7 @@ from fastapi import FastAPI, HTTPException
 from google.genai import errors
 from pydantic import BaseModel, Field
 from dataclasses import asdict
+import json
 
 from ai_playground.rung4_agent_loop import run_agent
 
@@ -27,6 +28,7 @@ def health() -> dict:
 def ask(request: AskRequest) -> AskResponse:
     try:
         result = run_agent(request.task, max_steps=request.max_steps)
+        print(json.dumps({"event": "ask", **asdict(result)}))
     except errors.APIError as e:
         raise HTTPException(status_code=503, detail=f"Model unavailable ({e.code}). Try again shortly.")
     return AskResponse(**asdict(result))
