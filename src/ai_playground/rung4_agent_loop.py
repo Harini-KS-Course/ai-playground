@@ -1,8 +1,18 @@
 import time
 
 from google.genai import errors, types
+from dataclasses import dataclass, field
 
 from ai_playground.rung3_many_tools import MODEL, client, declarations, run_tool
+
+@dataclass
+class AgentResult:
+    answer: str
+    steps: int
+    tokens_in: int
+    tokens_out: int
+    stop_reason: str
+    tools_used: list[str] = field(default_factory=list)
 
 SYSTEM_PROMPT = (
     "You are a helpful team assistant. Use tools for facts and arithmetic;"
@@ -27,10 +37,11 @@ def call_model(history: list[types.Content]) -> types.GenerateContentResponse:
             else:
                 raise
 
-def run_agent(task: str, max_steps: int = 6) -> str:
+def run_agent(task: str, max_steps: int = 6) -> AgentResult:
     print(f"\n=== {task} (max {max_steps} steps) ===")
     history = [types.Content(role="user", parts=[types.Part(text=task)])]
     total_in = total_out = 0
+    tools_used: list[str] = []
 
     for step in range(1, max_steps + 1):
         response = call_model(history)
@@ -44,18 +55,19 @@ def run_agent(task: str, max_steps: int = 6) -> str:
 
         if not response.function_calls:
             print(f"[done] {step} step(s), total tokens in={total_in} out={total_out}")
-            return response.text
+            return AgentResult(response.text or "", step, total_in, total_out, "done", tools_used)
 
         history.append(response.candidates[0].content)
         result_parts = []
         for call in response.function_calls:
+            tools_used.append(call.name)
             result = run_tool(call.name, dict(call.args))
             print(f"    tool {call.name}({dict(call.args)}) -> {result}")
             result_parts.append(types.Part.from_function_response(name=call.name, response=result))
         history.append(types.Content(role="user", parts=result_parts))
         
     print(f"[stopped] hit the step limit, total tokens in={total_in} out={total_out}")
-    return "Sorry, I couldn't finish that within my step limit."
+    return AgentResult("Sorry, I couldn't finish that within my step limit.", max_steps, total_in, total_out, "step_limit", tools_used)
 
 if __name__ == "__main__":
     tasks = [
@@ -63,6 +75,6 @@ if __name__ == "__main__":
         "What time is it in India right now, and has today's standup already happened?",
     ]
     for task in tasks:
-        print("ANSWER:", run_agent(task))
+        print("ANSWER:", run_agent(task).answer)
 
-    print("ANSWER:", run_agent(tasks[0], max_steps=1))
+    print("ANSWER:", run_agent(tasks[0], max_steps=1).answer)
